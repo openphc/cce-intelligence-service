@@ -6,6 +6,18 @@
 
 ---
 
+## Unreleased
+
+### Delivery Reliability
+- **Every delivery ends in a final state** — an error while sending ends it `FAILED`, with the error recorded
+- **Stale-delivery sweep** — a delivery left `PENDING`/`EXECUTING` longer than `DELIVERY_STALE_AFTER_MINUTES` (default 30) is marked `FAILED` with `abandoned: true`; it is not resent
+- **Late outcomes keep a closed delivery closed** — an answer that arrives after the sweep closed the delivery is logged, not recorded
+- **Only a 2xx is a success** — the success body is not read; a 3xx is a failure, not retried, with its `Location` recorded
+- **Failures record the receiver's answer** — its body or status line, at most 4,000 characters
+- **Per-adaptor `timeoutMs` is honoured** — it sets the read timeout of each call; a `retryOverride` or `timeoutMs` that can outlast the stale limit logs a warning when the adaptor is saved
+
+---
+
 ## Overview
 
 Initial release of the CCE Intelligence Service — the delivery engine of the CCE platform. Consumes self-contained intelligence trigger events from the Compliance Service via Kafka, builds FHIR R4-compliant payloads, resolves routing via destination-adaptor mappings, and delivers actions to registered Receiver Adaptors via webhook.
@@ -27,7 +39,7 @@ Initial release of the CCE Intelligence Service — the delivery engine of the C
 - Configurable retry with fixed backoff (default: 3 attempts, 2s interval)
 - Per-adaptor config overrides (timeout, retry, custom headers)
 - HMAC-SHA256 request signing (`X-CCE-Signature-256`) when `webhookSecret` configured
-- Non-retryable (4xx) vs retryable (5xx/timeout) error classification
+- Error classification: 5xx, 408, 429 and no answer (timeout, connection refused) are retried; a 3xx and any other 4xx fail at once, not retried
 
 ### REST API
 - `GET /v1/intelligence-deliveries` — List with multi-field filtering and pagination

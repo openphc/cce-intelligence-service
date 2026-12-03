@@ -130,6 +130,12 @@ class IntelligenceEndToEndIntegrationTest {
                     .filter(d -> id.equals(d.getId()))
                     .reduce((first, second) -> second);
         });
+        when(deliveryRepository.findByIdForUpdate(any(UUID.class))).thenAnswer(invocation -> {
+            UUID id = invocation.getArgument(0);
+            return savedDeliveries.stream()
+                    .filter(d -> id.equals(d.getId()))
+                    .reduce((first, second) -> second);
+        });
 
         when(auditLogRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 

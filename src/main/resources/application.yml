@@ -51,10 +51,19 @@ cce:
       intelligence-triggers-dlq: cce.intelligence.triggers.dlq
   intelligence:
     webhook:
-      connect-timeout-ms: 5000
-      read-timeout-ms: 10000
-      retry-attempts: 3
-      retry-interval-ms: 2000
+      connect-timeout-ms: ${WEBHOOK_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${WEBHOOK_READ_TIMEOUT_MS:10000}
+      # Calls per delivery in total. Only 5xx / 408 / 429 / no answer are retried; any other 4xx is final.
+      retry-attempts: ${WEBHOOK_RETRY_ATTEMPTS:3}
+      retry-interval-ms: ${WEBHOOK_RETRY_INTERVAL_MS:2000}
+    delivery:
+      # A delivery still PENDING/EXECUTING this long after its last update was abandoned mid-delivery
+      # (service stopped/crashed); it is marked FAILED with an explanation, not resent. Keep it well above
+      # retry-attempts x (connect + read timeout + retry interval).
+      stale-sweep-enabled: ${DELIVERY_STALE_SWEEP_ENABLED:true}
+      stale-after-minutes: ${DELIVERY_STALE_AFTER_MINUTES:30}
+      stale-sweep-interval-ms: ${DELIVERY_STALE_SWEEP_INTERVAL_MS:300000}
+      stale-sweep-batch-size: 500
 
 management:
   endpoints:

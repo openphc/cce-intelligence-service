@@ -18,6 +18,7 @@ public class ReceiverAdaptorService {
 
     private final ReceiverAdaptorRepository adaptorRepository;
     private final DestinationAdaptorMappingRepository mappingRepository;
+    private final RetryOverrideCheck retryOverrideCheck;
 
     public List<ReceiverAdaptor> findAll() {
         return adaptorRepository.findAll();
@@ -34,6 +35,7 @@ public class ReceiverAdaptorService {
     @Transactional
     public ReceiverAdaptor create(String name, JsonNode definition, JsonNode config) {
         validateDefinition(definition);
+        retryOverrideCheck.warnIfOutlivesStaleLimit(name, config);
 
         ReceiverAdaptor adaptor = ReceiverAdaptor.builder()
                 .name(name)
@@ -55,7 +57,10 @@ public class ReceiverAdaptorService {
             validateDefinition(definition);
             adaptor.setDefinition(definition);
         }
-        if (config != null) adaptor.setConfig(config);
+        if (config != null) {
+            retryOverrideCheck.warnIfOutlivesStaleLimit(adaptor.getName(), config);
+            adaptor.setConfig(config);
+        }
         if (status != null) adaptor.setStatus(status);
 
         return adaptorRepository.save(adaptor);

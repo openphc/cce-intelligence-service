@@ -165,18 +165,24 @@ sequenceDiagram
     Note right of Adaptor: Headers:<br/>Content-Type: application/fhir+json<br/>X-CCE-Intelligence-Delivery-Id: {runId}<br/>X-CCE-Intelligence-Event-Id: {intelligenceEventId}<br/>X-CCE-Signature-256: HMAC-SHA256 (if configured)<br/>+ adaptor auth headers from config
 
     alt HTTP 2xx
-        Adaptor-->>Dispatcher: 200 OK
+        Adaptor-->>Dispatcher: 200/201/202/204 (body not read)
         Dispatcher->>DB: update IntelligenceDelivery status=DELIVERED, delivered_at=now()
-        Dispatcher->>Audit: log(DELIVERED, httpStatus=200)
-    else HTTP 4xx (non-retryable)
-        Adaptor-->>Dispatcher: 400/401/403/404
+        Dispatcher->>Audit: log(DELIVERED, httpStatus)
+    else HTTP 3xx (not followed, not retried)
+        Adaptor-->>Dispatcher: 301/302/307/308 + Location
         Dispatcher->>DB: update IntelligenceDelivery status=FAILED
-        Dispatcher->>Audit: log(FAILED, httpStatus, "non-retryable")
-    else HTTP 5xx / timeout (retryable)
-        Adaptor-->>Dispatcher: 500/503/timeout
+        Dispatcher->>Audit: log(FAILED, httpStatus, Location)
+    else HTTP 4xx except 408/429 (not retried)
+        Adaptor-->>Dispatcher: 400/401/403/404/422
+        Dispatcher->>DB: update IntelligenceDelivery status=FAILED
+        Dispatcher->>Audit: log(FAILED, httpStatus, receiver's answer)
+    else HTTP 5xx / 408 / 429 / no answer (retried)
+        Adaptor-->>Dispatcher: 500/503/408/429, timeout, connection refused
         Dispatcher->>Dispatcher: retry (see Retry Flow)
     end
 ```
+
+The outcome is recorded only while the delivery is still `EXECUTING`. If the stale-delivery sweep closed it first, the late outcome is logged and dropped.
 
 ### Webhook Payload — FHIR Resource Generation
 
@@ -214,7 +220,9 @@ stateDiagram-v2
     PENDING --> CANCELLED : Cancelled via API
 
     EXECUTING --> DELIVERED : HTTP 2xx received
-    EXECUTING --> FAILED : Max retries exceeded or non-retryable error
+    EXECUTING --> FAILED : 3xx or 4xx (not retried), or retries used up
+    PENDING --> FAILED : Abandoned (stale-delivery sweep)
+    EXECUTING --> FAILED : Abandoned (stale-delivery sweep)
 
     FAILED --> CANCELLED : Cancelled via API
 
@@ -228,7 +236,10 @@ stateDiagram-v2
 
     note right of EXECUTING
         Webhook call in progress
-        (possibly retrying)
+        (possibly retrying).
+        Closed as FAILED (abandoned)
+        if still here after
+        stale-after-minutes.
     end note
 
     note right of DELIVERED
@@ -253,26 +264,39 @@ flowchart TD
     A[HTTP POST to Receiver Adaptor] --> B{Response?}
 
     B -->|2xx| C[DELIVERED]
-    B -->|4xx| D[FAILED<br/>Non-retryable]
-    B -->|5xx / Timeout| E{attempt < maxRetries?}
+    B -->|3xx| R[FAILED<br/>Not retried<br/>status + Location recorded]
+    B -->|4xx except 408 / 429| D[FAILED<br/>Not retried]
+    B -->|5xx / 408 / 429 / no answer| E{attempt < maxAttempts?}
 
     E -->|Yes| F[Wait retryIntervalMs<br/>default: 2000ms]
-    F --> G[Increment attempt_count]
-    G --> H[Log: RETRIED audit event]
-    H --> A
+    F --> A
 
-    E -->|No| I[FAILED<br/>Max retries exceeded]
+    E -->|No| I[FAILED<br/>Retries used up]
 
     subgraph Retry Config
         direction LR
-        RC1["maxRetries = 3"]
-        RC2["retryInterval = 2000ms"]
-        RC3["retryable: 5xx, timeout"]
-        RC4["non-retryable: 4xx"]
+        RC1["maxAttempts = 3 calls in total<br/>(or adaptor retryOverride.maxAttempts)"]
+        RC2["retryInterval = 2000ms<br/>(or adaptor retryOverride.intervalMs)"]
+        RC5["read timeout = 10000ms<br/>(or adaptor timeoutMs)"]
+        RC3["retried: 5xx, 408, 429, no answer"]
+        RC4["not retried: 3xx, other 4xx"]
     end
 ```
 
-### 6.2 Kafka Consumer Error Handling
+`attempt_count` and the audit log are written once, when the delivery ends. There is no `RETRIED` event per call.
+
+### 6.2 Stale-Delivery Sweep
+
+```mermaid
+flowchart TD
+    S["Every stale-sweep-interval-ms<br/>(default 5 min)"] --> Q["Find deliveries PENDING / EXECUTING<br/>not updated for stale-after-minutes<br/>(default 30 min)"]
+    Q --> L[Lock the row and read it again]
+    L --> C{Still PENDING / EXECUTING<br/>and still old?}
+    C -->|No| K[Leave it alone]
+    C -->|Yes| F["FAILED, abandoned: true<br/>audit: FAILED<br/>not resent"]
+```
+
+### 6.3 Kafka Consumer Error Handling
 
 ```mermaid
 flowchart TD

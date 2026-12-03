@@ -62,8 +62,11 @@ All configuration is via environment variables. No config files need to be mount
 | `SERVER_PORT` | `8085` | Application HTTP port |
 | `WEBHOOK_CONNECT_TIMEOUT_MS` | `5000` | Webhook connection timeout (ms) |
 | `WEBHOOK_READ_TIMEOUT_MS` | `10000` | Webhook read timeout (ms) |
-| `WEBHOOK_RETRY_ATTEMPTS` | `3` | Max webhook retry attempts |
+| `WEBHOOK_RETRY_ATTEMPTS` | `3` | Calls per delivery in total; only 5xx / 408 / 429 / no answer are retried |
 | `WEBHOOK_RETRY_INTERVAL_MS` | `2000` | Delay between retries (ms) |
+| `DELIVERY_STALE_SWEEP_ENABLED` | `true` | Close deliveries abandoned mid-delivery (left `PENDING`/`EXECUTING`) |
+| `DELIVERY_STALE_AFTER_MINUTES` | `30` | Age after which such a delivery is marked `FAILED` (not resent) |
+| `DELIVERY_STALE_SWEEP_INTERVAL_MS` | `300000` | Pause between sweeps (ms) |
 | `DB_POOL_SIZE` | `10` | HikariCP max pool size |
 
 ### 3.3 JVM Tuning

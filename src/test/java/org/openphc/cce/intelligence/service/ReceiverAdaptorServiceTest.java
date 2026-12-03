@@ -30,6 +30,7 @@ class ReceiverAdaptorServiceTest {
 
     @Mock private ReceiverAdaptorRepository adaptorRepository;
     @Mock private DestinationAdaptorMappingRepository mappingRepository;
+    @Mock private RetryOverrideCheck retryOverrideCheck;
 
     @InjectMocks private ReceiverAdaptorService service;
 
