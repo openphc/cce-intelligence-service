@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
@@ -35,6 +36,11 @@ public class FhirPayloadBuilder {
      * writes nanoseconds, which many receivers cannot parse.
      */
     private static final DateTimeFormatter FHIR_DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX");
+
+    /** A FHIR R4 resource type name, e.g. ServiceRequest. */
+    private static final Pattern FHIR_RESOURCE_TYPE = Pattern.compile("[A-Z][A-Za-z]{1,63}");
+    /** A FHIR R4 id: letters, digits, '-' and '.', 1 to 64 characters. */
+    private static final Pattern FHIR_ID = Pattern.compile("[A-Za-z0-9\\-.]{1,64}");
 
     private final ObjectMapper objectMapper;
 
@@ -88,6 +94,9 @@ public class FhirPayloadBuilder {
         ArrayNode about = resource.putArray("about");
         addIdentifierReference(about, "PlanDefinition", PROTOCOL_CANONICAL_SYSTEM,
                 event.getProtocolCanonical(), null);
+        // Then the resource that completed the step (e.g. a referral), as a literal reference, so the
+        // receiver can act on it: answer it, book against it, or look it up in the source system.
+        addTriggeringResourceReference(about, event.getEventPayload());
         if (about.isEmpty()) {
             resource.remove("about");
         }
@@ -258,6 +267,24 @@ public class FhirPayloadBuilder {
     }
 
     /** A Reference by identifier (no literal reference). Skipped when there is no value. */
+    /**
+     * Adds {@code {"reference": "<resourceType>/<id>"}} for the FHIR resource in the event payload. Left out
+     * when there is none (e.g. an overdue step: nothing arrived) or when it does not carry a valid FHIR
+     * resource type and id, so that no invalid literal reference is ever sent.
+     */
+    private void addTriggeringResourceReference(ArrayNode references, JsonNode eventPayload) {
+        if (eventPayload == null || !eventPayload.isObject()) return;
+        JsonNode typeNode = eventPayload.path("resourceType");
+        JsonNode idNode = eventPayload.path("id");
+        String resourceType = typeNode.isString() ? typeNode.asString() : null;
+        String id = idNode.isString() ? idNode.asString() : null;
+        if (resourceType == null || id == null
+                || !FHIR_RESOURCE_TYPE.matcher(resourceType).matches() || !FHIR_ID.matcher(id).matches()) {
+            return;
+        }
+        references.addObject().put("reference", resourceType + "/" + id);
+    }
+
     private void addIdentifierReference(ArrayNode references, String type, String system, String value,
                                         String display) {
         if (value == null || value.isBlank()) return;

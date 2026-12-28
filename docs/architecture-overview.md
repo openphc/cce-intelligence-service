@@ -255,6 +255,7 @@ IntelligenceTriggerEvent
   ├── intelligenceDestination ► Routing lookup (destination_adaptor_mapping) + FHIR extension (cce-destination)
   ├── subject ──────────────► FHIR subject (type Patient, by identifier)
   ├── protocolCanonical ────► CommunicationRequest about[] (PlanDefinition, by identifier)
+  ├── eventPayload ─────────► CommunicationRequest about[] (<resourceType>/<id> of the resource that completed the step)
   ├── actionId ─────────────► FHIR extension (cce-protocol-step-id)
   ├── intelligenceActionId ─► FHIR extension (cce-intelligence-action-id)
   ├── title ────────────────► payload.contentString / description (else a generated summary)
@@ -340,10 +341,17 @@ The routing destination is not a recipient: it travels as the `cce-destination` 
 `communication-category` CodeSystem — as the intelligence action declares it with its `code` in the
 PlanDefinition; `notification` when it declares none.
 
-`about` holds only the protocol, as a logical reference (by identifier): a canonical is not a resource
+`about` holds the protocol, as a logical reference (by identifier): a canonical is not a resource
 id, so `PlanDefinition/<canonical>` would not be a valid literal reference. The step and the intelligence
 action are elements of that PlanDefinition, not resources, so they are carried as the
 `cce-protocol-step-id` and `cce-intelligence-action-id` extensions rather than as references.
+
+When an event completed the step, `about` also holds that event's resource as a literal reference,
+`{"reference": "<resourceType>/<id>"}` (e.g. `ServiceRequest/ref-0042` for a referral), so the receiver can act
+on it: answer it, book against it, or look it up in the system it came from. It is left out when nothing
+arrived (an overdue step) and when the resource has no valid FHIR resource type and id (letters, digits, `-`
+and `.`, at most 64), so an invalid reference is never sent. The overdue example above therefore has only
+the protocol.
 
 #### Task Payload
 
@@ -377,7 +385,7 @@ the CommunicationRequest.
 | `priority` | Mapped from severity | Mapped from severity | `trigger.severity` |
 | `category` / `code` | Communication category (HL7; `notification` when absent) | Action type coding | `trigger.category` / `trigger.actionType` |
 | `subject` / `for` | Patient UPID (`type` Patient) | Patient UPID (`type` Patient) | `trigger.subject` |
-| `about` | The protocol, by identifier | — | `trigger.protocolCanonical` |
+| `about` | The protocol, by identifier; then the resource that completed the step, if any (`<resourceType>/<id>`) | — | `trigger.protocolCanonical`, `trigger.eventPayload` |
 | `payload.contentString` / `description` | The action's title, else a generated summary | Same | `trigger.title` |
 | `reasonCode` | Why it fired (array) | Why it fired (single) | `trigger.triggerReason` |
 | `recipient` | The subject patient, when the action declares a patient participant; else left out | — | `trigger.participantTypes`, `trigger.subject` |

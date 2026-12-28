@@ -8,6 +8,9 @@
 
 ## Unreleased
 
+### Payloads
+- **CommunicationRequest refers to the resource that completed the step** — `about` gains `{"reference": "<resourceType>/<id>"}` of the event's resource (e.g. the referral that completed a referral step), after the protocol. Left out for an overdue step and for a resource without a valid FHIR type and id
+
 ### Delivery Reliability
 - **Every delivery ends in a final state** — an error while sending ends it `FAILED`, with the error recorded
 - **Stale-delivery sweep** — a delivery left `PENDING`/`EXECUTING` longer than `DELIVERY_STALE_AFTER_MINUTES` (default 30) is marked `FAILED` with `abandoned: true`; it is not resent
