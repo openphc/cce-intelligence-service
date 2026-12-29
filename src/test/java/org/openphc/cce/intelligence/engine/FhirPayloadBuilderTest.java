@@ -169,6 +169,47 @@ class FhirPayloadBuilderTest {
                 assertThat(extension.properties()).allSatisfy(field -> assertThat(field.getValue().isNull()).isFalse()));
     }
 
+    /** A trigger as the SLA service publishes it when an event completes a step: the event's resource rides along. */
+    private IntelligenceTriggerEvent completionTrigger(JsonNode eventPayload) {
+        IntelligenceTriggerEvent event = overdueTrigger("CommunicationRequest");
+        event.setStepStatus("completed");
+        event.setSlaStatus(null);
+        event.setTriggerReason("completion");
+        event.setEventPayload(eventPayload);
+        return event;
+    }
+
+    @Test
+    void communicationRequest_refersToTheResourceThatCompletedTheStep() {
+        JsonNode referral = objectMapper.createObjectNode()
+                .put("resourceType", "ServiceRequest").put("id", "REF-2026-00031").put("status", "active");
+
+        JsonNode about = builder.buildPayload(completionTrigger(referral), deliveryId).path("about");
+
+        // The protocol first, as before; then the resource, as a literal reference the receiver can act on
+        assertThat(about).hasSize(2);
+        assertThat(about.get(0).path("type").asString()).isEqualTo("PlanDefinition");
+        assertThat(about.get(1).path("reference").asString()).isEqualTo("ServiceRequest/REF-2026-00031");
+        assertThat(about.get(1).has("identifier")).isFalse();
+    }
+
+    @Test
+    void communicationRequest_leavesOutAReferenceThatWouldNotBeValidFhir() {
+        // Not a FHIR resource (no resourceType), an id with a space, an id that is not a string, a bad type
+        List<JsonNode> payloads = List.of(
+                objectMapper.createObjectNode().put("id", "step-1"),
+                objectMapper.createObjectNode().put("resourceType", "ServiceRequest").put("id", "REF 1"),
+                objectMapper.createObjectNode().put("resourceType", "ServiceRequest").put("id", 31),
+                objectMapper.createObjectNode().put("resourceType", "service request").put("id", "REF-1"),
+                objectMapper.createArrayNode());
+
+        for (JsonNode payload : payloads) {
+            JsonNode about = builder.buildPayload(completionTrigger(payload), deliveryId).path("about");
+            assertThat(about).as("payload %s", payload).hasSize(1);
+            assertThat(about.get(0).path("type").asString()).isEqualTo("PlanDefinition");
+        }
+    }
+
     @Test
     void serviceRequest_isPassedThroughUnchanged() {
         IntelligenceTriggerEvent event = overdueTrigger("ServiceRequest");
